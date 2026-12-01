@@ -21,7 +21,7 @@ header 2
 header 3
 header 4
   2-11257.5967049  5s(2).4d(10).5p(6).6s(2)
-  4-11255.1234567  5s(2).4d(10).5p(6).6p
+  4  -11255.1234567  5s(2).4d(10).5p(6).6p
   12462.51 CM-1      8024.06 ANGS(VAC)      8023.23 ANGS(AIR)
  E1  S =  8.20207D-09   GF =  1.61683D-10   AKI =  9.08381D-04
           5.47381D-05         1.07902D-06          6.06225D+00
@@ -35,6 +35,9 @@ header 4
     assert df.schema["lower_energy"] == pl.String
     assert df["upper_energy"].to_list() == ["-11255.1234567"]
     assert df["lower_energy"].to_list() == ["-11257.5967049"]
+    assert df.select("energy", "wavelength_vacuum_angstrom", "wavelength_air_angstrom").row(0) == (
+        12462.51, 8024.06, 8023.23
+    )
 
     for suffix in (
         ".ci.transition.lsj",
@@ -82,3 +85,20 @@ def test_main_report_reads_same_state_rows(tmp_path: Path) -> None:
     assert rows.select("upper_file", "lower_file", "energy", "transition_type").row(0) == (
         "f", "f", 1379.17, "M1"
     )
+    assert rows["wavelength_vacuum_angstrom"].to_list() == [None]
+
+
+def test_spectral_columns_with_and_without_phase_elements(tmp_path: Path) -> None:
+    for suffix, element in (("", ""), (".phase", " -1.15470D+00")):
+        report = tmp_path / f"a.b.mcdhf.transition{suffix}"
+        report.write_text(
+            " Magnetic 2**( 1)-pole transitions\n =====\n\n Upper       Lower\n"
+            " Lev J P   Lev J P   dE (cm^-1)    A (s^-1)   gf   S"
+            + ("   M" if element else "") + "   Vac. wavelength (Angstrom)\n"
+            " f2 1 3/2 - f1 1 1/2 -  2.5550E-005 M  1.50D-25  1.38D-15  1.33D+00"
+            + element + "  3.9139E+012\n"
+        )
+        table = TransitionLoader(report).to_dataframe()
+        assert table.select("energy", "wavelength_vacuum_angstrom", "transition_rate_C").row(0) == (
+            2.5550e-5, 3.9139e12, 1.50e-25
+        )

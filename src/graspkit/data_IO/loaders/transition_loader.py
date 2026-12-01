@@ -257,20 +257,24 @@ def _parse_level_line(line: str) -> dict[str, str]:
     Raises:
         ValueError: 如果格式不符合 "double_J-能量" 的要求
     """
+    # Suite may leave spaces between its I4 and F14 fields. Older or wider
+    # negative energies can directly follow the angular momentum.
     parts = line.split()
-    # 第一部分: "double_J-能量"（能量一定是负数）
-    double_j_energy: str = parts[0]
-    if "-" not in double_j_energy:
-        raise ValueError(f"Invalid level format: expected 'double_J-energy', got '{double_j_energy}'")
+    if len(parts) >= 2 and parts[0].isdecimal():
+        return {"double_J": parts[0], "energy": parts[1], "configuration": " ".join(parts[2:])}
+    if not parts or "-" not in parts[0]:
+        raise ValueError(f"Invalid LSJ level record: {line}")
+    double_j, energy = parts[0].split("-", 1)
+    return {"double_J": double_j, "energy": f"-{energy}", "configuration": " ".join(parts[1:])}
 
-    double_j_str, energy_str = double_j_energy.split("-", 1)
-    double_j: str = double_j_str.strip()
-    energy: str = f"-{energy_str}"
 
-    # 配置信息（剩余部分）
-    config: str = " ".join(parts[1:]) if len(parts) > 1 else ""
-
-    return {"double_J": double_j, "energy": energy, "configuration": config}
+def _lsj_spectral_columns(energy_line: str) -> dict[str, str]:
+    parts = energy_line.split()
+    return {
+        "energy": parts[0] if parts else "0.0",
+        "wavelength_vacuum_angstrom": parts[2] if len(parts) >= 4 and parts[3] == "ANGS(VAC)" else "",
+        "wavelength_air_angstrom": parts[4] if len(parts) >= 6 and parts[5] == "ANGS(AIR)" else "",
+    }
 
 
 def _parse_lsj_magnetic_transition(
@@ -289,10 +293,6 @@ def _parse_lsj_magnetic_transition(
     """
     upper: dict[str, str] = _parse_level_line(upper_line)
     lower: dict[str, str] = _parse_level_line(lower_line)
-
-    # 解析能量行: "  12462.51 CM-1      8024.06 ANGS(VAC)      8023.23 ANGS(AIR)"
-    energy_parts: list[str] = energy_line.split()
-    energy_diff: str = energy_parts[0] if energy_parts else "0.0"
 
     # 解析数据行: " M2  S =  1.65556D-01   GF =  7.16288D-16   AKI =  1.48413D-08"
     data_parts: list[str] = data_line.split()
@@ -315,7 +315,7 @@ def _parse_lsj_magnetic_transition(
         "lower_j": lower_j,
         "lower_energy": lower["energy"],
         "lower_configuration": lower["configuration"],
-        "energy": energy_diff,
+        **_lsj_spectral_columns(energy_line),
         "transition_rate_C": transition_rate,
         "gf_C": gf,
         "line_strength_C": line_strength,
@@ -347,10 +347,6 @@ def _parse_lsj_electric_transition(
     """
     upper: dict[str, str] = _parse_level_line(upper_line)
     lower: dict[str, str] = _parse_level_line(lower_line)
-
-    # 解析能量行
-    energy_parts: list[str] = energy_line.split()
-    energy_diff: str = energy_parts[0] if energy_parts else "0.0"
 
     # 解析数据行（C规范）: " E1  S =  8.20207D-09   GF =  1.61683D-10   AKI =  9.08381D-04   dT =  0.99985"
     data_parts: list[str] = data_line.split()
@@ -387,7 +383,7 @@ def _parse_lsj_electric_transition(
         "lower_j": lower_j,
         "lower_energy": lower["energy"],
         "lower_configuration": lower["configuration"],
-        "energy": energy_diff,
+        **_lsj_spectral_columns(energy_line),
         "transition_rate_C": transition_rate_c,
         "gf_C": gf_c,
         "line_strength_C": line_strength_c,
@@ -637,6 +633,7 @@ class TransitionLoader(BaseLoader[list[str]]):
             if data_start_idx >= len(data_lines_raw):
                 continue
 
+            has_wavelength = "Vac. wavelength (Angstrom)" in data_lines_raw[data_start_idx - 1]
             if not data_lines_raw[data_start_idx] or data_lines_raw[data_start_idx].isspace():
                 continue
 
@@ -663,21 +660,20 @@ class TransitionLoader(BaseLoader[list[str]]):
 
                 try:
                     if is_electric:
-                        # 电性跃迁：需要找下一行
-                        if line_idx + 1 < len(data_lines):
-                            line2 = data_lines[line_idx + 1]
-                            parsed = parse_electric_transition_line(line, line2)
-                            # 从 type_line 提取 pole 数值
-                            pole_match = re.search(r"2\*\*\(\s*(\d+)\s*\)-pole", type_line)
-                            pole = pole_match.group(1) if pole_match else ""
-                            parsed["transition_type"] = f"E{pole}"
-                            transitions.append(parsed)
+                        if line_idx + 1 >= len(data_lines):
+                            continue
+                        parsed = parse_electric_transition_line(line, data_lines[line_idx + 1])
                     elif is_magnetic:
                         parsed = parse_magnetic_transition_line(line)
-                        pole_match = re.search(r"2\*\*\(\s*(\d+)\s*\)-pole", type_line)
-                        pole = pole_match.group(1) if pole_match else ""
-                        parsed["transition_type"] = f"M{pole}"
-                        transitions.append(parsed)
+                    else:
+                        continue
+                    pole_match = re.search(r"2\*\*\(\s*(\d+)\s*\)-pole", type_line)
+                    pole = pole_match.group(1) if pole_match else ""
+                    parsed["transition_type"] = ("E" if is_electric else "M") + pole
+                    # Older phase reports have a signed matrix element in the last column.
+                    parsed["wavelength_vacuum_angstrom"] = line.rsplit(maxsplit=1)[-1] if has_wavelength else ""
+                    parsed["wavelength_air_angstrom"] = ""
+                    transitions.append(parsed)
                 except (ValueError, IndexError):
                     continue
 
@@ -759,9 +755,8 @@ class TransitionLoader(BaseLoader[list[str]]):
 
         # 将 energy 列转为 float
         df = df.with_columns(
-            pl.col("energy")
-            .str.strip_chars()
-            .cast(pl.Float64)
+            pl.col("energy").str.strip_chars().cast(pl.Float64),
+            pl.col("wavelength_vacuum_angstrom", "wavelength_air_angstrom").cast(pl.Float64, strict=False),
         )
         # 将 B 规范列的空字符串替换为 null
         df = df.with_columns(
