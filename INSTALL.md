@@ -8,7 +8,7 @@ provide the same Python packages.
 
 Version 3.8.0 adds support for Suite transition reports and LSJ composition
 reports.
-Use this source checkout until 3.8.0 is available on the package index.
+Use this source checkout until 3.8.1 is available on the package index.
 
 ## Install from PyPI
 
@@ -16,15 +16,15 @@ Use this source checkout until 3.8.0 is available on the package index.
 python -m pip install graspkit-atomic
 ```
 
-To pin 3.8.0 after it is available on PyPI:
+To pin 3.8.1 after it is available on PyPI:
 
 ```fish
-python -m pip install "graspkit-atomic==3.8.0"
+python -m pip install "graspkit-atomic==3.8.1"
 ```
 
 ## Declare a project dependency
 
-Add `"graspkit-atomic==3.8.0"` to the existing `[project].dependencies` list in
+Add `"graspkit-atomic==3.8.1"` to the existing `[project].dependencies` list in
 your own `pyproject.toml`. A minimal example:
 
 ```toml
@@ -32,7 +32,7 @@ your own `pyproject.toml`. A minimal example:
 name = "atomic-analysis"
 version = "0.1.0"
 requires-python = ">=3.15"
-dependencies = ["graspkit-atomic==3.8.0"]
+dependencies = ["graspkit-atomic==3.8.1"]
 ```
 
 For a uv-managed project, run `uv sync` after editing `pyproject.toml`, then
@@ -51,7 +51,7 @@ requires the corresponding GRASP data files.
 To install a downloaded wheel, use its exact filename:
 
 ```fish
-python -m pip install /path/to/graspkit_atomic-3.8.0-py3-none-any.whl
+python -m pip install /path/to/graspkit_atomic-3.8.1-py3-none-any.whl
 ```
 
 A standalone source checkout also supports `python -m pip install .`.

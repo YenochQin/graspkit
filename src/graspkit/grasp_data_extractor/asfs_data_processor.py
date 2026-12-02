@@ -33,10 +33,12 @@ class InterCoupled_LS:
     """原子组间耦合LS量子数
     multiplicity: 自旋多重度 2S+1
     L: 轨道角动量对应的字母
+    term_index: 单子壳层 LS 项的可选编号
     """
 
     multiplicity: int  # 2S+1 自旋多重度
     L: str  # 轨道角动量字母：S,P,D,F,...
+    term_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,7 @@ class ShellFormatter:
             _
             (?P<inter_S>\d+)
             (?P<inter_L>[SPDFGHIKLMNO])
+            (?P<term_index>[0-9A])?  # GRASP encodes index 10 as A.
         )?
         $
         """,
@@ -135,9 +138,11 @@ class ShellFormatter:
             intra_ls = None
 
         if shell_match["inter_coupling"]:
+            term_index = shell_match["term_index"]
             inter_ls = InterCoupled_LS(
                 multiplicity=int(shell_match["inter_S"]),
                 L=shell_match["inter_L"],
+                term_index=int(term_index, 16) if term_index is not None else None,
             )
         else:
             inter_ls = None
@@ -200,10 +205,11 @@ class ShellFormatter:
         Returns:
             str: LaTeX格式的LS耦合字符串
         """
-        if format_to_word_document:
-            return rf"^{{{inter_ls.multiplicity}}}{inter_ls.L}"
-
-        return rf"^{{{inter_ls.multiplicity}}}\mathrm{{{inter_ls.L}}}"
+        letter = inter_ls.L if format_to_word_document else rf"\mathrm{{{inter_ls.L}}}"
+        term_index = (
+            rf"_{{{inter_ls.term_index}}}" if inter_ls.term_index is not None else ""
+        )
+        return rf"^{{{inter_ls.multiplicity}}}{term_index}{letter}"
 
 
 def format_configuration(
@@ -228,8 +234,6 @@ def format_configuration(
         TypeError: 当输入不是字符串时抛出异常
     """
 
-    if not isinstance(temp_configuration, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-        raise TypeError("temp_configuration must be a string")
     temp_configuration = re.sub(r"\n", "", temp_configuration).strip()
 
     if temp_configuration == "":

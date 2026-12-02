@@ -11,6 +11,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from graspkit.grasp_data_extractor.asfs_data_processor import (  # noqa: E402
+    ShellFormatter,
     format_configuration,
     format_energy_configurations,
     iterative_levels_collection,
@@ -24,6 +25,26 @@ def test_format_energy_configurations_keeps_split_output_by_default() -> None:
 
     assert result["configuration"].to_list() == [r"$3d^{2}\,(^3\mathrm{F})\;$", ""]
     assert result["LSJ"].to_list() == [r"$^{4}\mathrm{F}$", ""]
+
+
+@pytest.mark.parametrize(
+    ("label", "term_index", "formatted_term"),
+    [
+        ("3d(10)_1S0", 0, r"^{1}_{0}\mathrm{S}"),
+        ("3d(10)_1S1", 1, r"^{1}_{1}\mathrm{S}"),
+        ("4f(7)_2FA", 10, r"^{2}_{10}\mathrm{F}"),
+    ],
+)
+def test_format_single_subshell_term_index(
+    label: str, term_index: int, formatted_term: str
+) -> None:
+    parsed = ShellFormatter.parse_subshell(label)
+    assert parsed.inter_ls is not None
+    assert parsed.inter_ls.term_index == term_index
+
+    energy_df = pl.DataFrame({"configuration_raw": [label]})
+    formatted_levels = format_energy_configurations(energy_df)
+    assert formatted_levels["LSJ"].item() == f"${formatted_term}$"
 
 
 def test_format_energy_configurations_can_merge_configuration_and_lsj() -> None:
